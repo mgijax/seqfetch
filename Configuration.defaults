@@ -61,11 +61,5 @@ MAX_SEQS 1000
 # The %s is a chromosome number, X, Y, or M 
 NIB_FILE_FORMAT chr%s.nib
 
-# default genome build identifier
-GENOME_BUILD GRCm39
-
-# default mouse strain
-MOUSE_STRAIN C57BL/6J
-
 # API key for seqfetch to use for NCBI
 SEQFETCH_API_KEY c63242064df64fc21a6da8d6f963db4c6808

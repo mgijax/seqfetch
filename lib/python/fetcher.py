@@ -11,24 +11,12 @@ import time
 import Configuration
 config = Configuration.get_Configuration ('Configuration', 1)
 
-# default values for build and strain (can override)
-genomeBuild = 'GRCm39'
-mouseStrain = 'C57BL/6J'
+# 
 apiKey = ''
-
+if config.has_key('SEQFETCH_API_KEY'):
+    apiKey = config.get('SEQFETCH_API_KEY')
+    
 ###--- functions ---###
-
-def setGenomeBuild(build):
-    # set the module's genome build
-    global genomeBuild
-    genomeBuild = build
-    return
-
-def setMouseStrain(strain):
-    # set the module's mouse strain
-    global mouseStrain
-    mouseStrain = strain
-    return
 
 def setApiKey(myApiKey):
     # set the API key that this module should use for NCBI communication
@@ -146,54 +134,47 @@ class EnsemblFetcher (SequenceFetcher) :
 class EnsemblCdnaFetcher (SequenceFetcher) :
     BASEURL = "http://rest.ensembl.org/sequence/id/%s?type=cdna&content-type=text/x-fasta"
 
-# Is a SequenceFetcher for reading from the MouseMine resource at MGI.
-class MouseMineFetcher (SequenceFetcher) :
-    def getMouseMineUrl(self):
-        if config.has_key('MOUSEMINE_URL'):
-            return "%smousemine/service/" % config.get('MOUSEMINE_URL')
-        return None
+class MGVFetcher (SequenceFetcher) :
+    BASEURL =  "https://www.informatics.jax.org/mgv/mgv_web_data/fetch.cgi"
+
+    def fetchByCoordinates (self, id, chrom, start, end, strand, flank = 0) :
+        idParts = id.split(":")
+        if len(idParts) == 1:
+            strain = idParts[0]
+            id = ""
+        else:
+            strain = idParts[0]
+            id = idParts[1]
+
+        genomeArg = strainNameToPath.get(strain, None)
+        if genomeArg is None:
+            return "> Unknown genome: %s\n\n" % strain
+
+        start = max(0, start - flank)
+        end = end + flank
+
+        flankMsg = "(%d bp flank included)" % flank if flank > 0 else ""
+
+        # By convention, genomic sequence is returned from the + strand, even if the 
+        # gene itself is on the minus strand. (I.e., do not reverse complement)
+        header = "%s:%s %s:%s-%s (%s) %s" % (strain, id, chrom, start, end, "+", flankMsg)
+
+        args = {
+            "datatype" : "fasta",
+            "descriptors" : json.dumps([{
+                "header":header,
+                "genome":genomeArg,
+                "track":"assembly",
+                "regions": "%s:%d-%d" % (chrom,start,end),
+                "type":"dna",
+                "reverse":False,
+            }])
+        }
+        return self._fetch(self.BASEURL, args)
 
     def fetchById(self, id):
-        # Returns the sequence corresponding to the given seq 'id'.
-        url = self.getMouseMineUrl() + "query/results/fasta"
-        args = {
-            'query' : '''
-                <query model="genomic" view="SequenceFeature.primaryIdentifier" >
-                <constraint path="SequenceFeature.primaryIdentifier" op="=" value="%s"/>
-                </query>
-                ''' % id,
-            'view' : 'SequenceFeature.primaryIdentifier'
-        }
-        return self._fetch(url, args)
-
-    def fetchByCoordinates (self, build, strain, chrom, start, end, strand, flank = 0) :
-        # Returns a slice of the genomic sequence corresponding to the given input parameters.
-        # (genome build, strain, chromosome, start coordinate, end coordinate, strand, and the amount of flank to include)
-        url = self.getMouseMineUrl() + "sequence"
-        args = {
-            'start' : max(0, start - flank - 1),
-            'end' : end + flank,
-            'query' : '''
-                <query model="genomic" view="Chromosome.sequence.residues">
-                  <constraint path="Chromosome.strain.name" op="=" value="%s" />
-                  <constraint path="Chromosome.primaryIdentifier" op="=" value="%s" />
-                  </query>
-                ''' % (strain, chrom)
-        }
-
-        # Read from the given 'url' and convert the resulting JSON string into a Python dictionary (and associated structures).
-        result = json.loads(self._fetch(url, args))
-
-        # Extract the sequence, reverse complement it if the minus strand was requested, and break it into 60-character chunks.
-        seq = result['features'][0]['seq']
-        if strand == "-":
-            seq = self.reverseComplement(seq)
-        seq = self.chunkString(seq, 60)
-
-        # Add a header line to make complete the FASTA format, and return the result.
-        hdr = ">dna/%s/chr%s:%d..%d(%s)" %(build, chrom, start, end, strand)
-        return hdr + '\n' + '\n'.join(seq) + '\n'
-
+        return "> MGVFetcher: cannot fetch by ID. " + id
+        
 
 # Maps from a sequence database type to the class that should be used to fetch its sequences.
 type2class = {
@@ -204,8 +185,29 @@ type2class = {
     "refseq"    : EntrezFetcher,
     "ensembl_mus_cdna" : EnsemblCdnaFetcher,
     "ensembl_mus_prot" : EnsemblFetcher,
-    "straingene" : MouseMineFetcher,
-    "mousegenome" : MouseMineFetcher,
+    "straingene" : MGVFetcher,
+    "mousegenome" : MGVFetcher,
+}
+
+strainNameToPath = {
+    "129S1/SvImJ" : "mus_musculus_129s1svimj",
+    "A/J" : "mus_musculus_aj",
+    "AKR/J" : "mus_musculus_akrj",
+    "BALB/cJ" : "mus_musculus_balbcj",
+    "C3H/HeJ" : "mus_musculus_c3hhej",
+    "C57BL/6J" : "mus_musculus_grcm39",
+    "C57BL/6NJ" : "mus_musculus_c57bl6nj",
+    "CAROLI/EiJ" : "mus_caroli",
+    "CAST/EiJ" : "mus_musculus_casteij",
+    "CBA/J" : "mus_musculus_cbaj",
+    "DBA/2J" : "mus_musculus_dba2j",
+    "FVB/NJ" : "mus_musculus_fvbnj",
+    "LP/J" : "mus_musculus_lpj",
+    "NOD/ShiLtJ" : "mus_musculus_nodshiltj",
+    "NZO/HlLtJ" : "mus_musculus_nzohlltj",
+    "PWK/PhJ" : "mus_musculus_pwkphj",
+    "SPRET/EiJ" : "mus_spretus",
+    "WSB/EiJ" : "mus_musculus_wsbeij",
 }
 
 def fetch (arg) :
@@ -222,25 +224,25 @@ def fetch (arg) :
 
     else:
         return fetcher.fetchByCoordinates(
-            genomeBuild, mouseStrain, chr, int(start), int(end), strand, (int(flank) if flank else 0))
+            id, chr, int(start), int(end), strand, (int(flank) if flank else 0))
 
 def _test_ () :
     # Run automated tests using a set of pre-defined sequence identification strings, writing
     # to stdout.
     
     testcases = [
-        "mousegenome!test!10!100015630!100015640!+!5",
-        "mousegenome!test!10!100015630!100015640!-!5",
-        "mousegenome!ENSMUSG00000015452!17!34597862!34600936!+!",
-        "mousegenome!ENSMUSG00000015452!17!34597862!34600936!+!1000",
+        "mousegenome!C57BL/6J:test!10!100015630!100015640!+!5",
+        "mousegenome!C57BL/6J:test!10!100015630!100015640!-!5",
+        "mousegenome!C57BL/6J:ENSMUSG00000015452!17!34597862!34600936!+!",
+        "mousegenome!C57BL/6J:ENSMUSG00000015452!17!34597862!34600936!+!1000",
+        "straingene!LP/J:MGP_LPJ_G0005986!2!107960568!107963398!+!",
+        "straingene!C3H/HeJ:MGP_C3HHeJ_G0015595!1!6659883!6661925!+!",
         "ensembl_mus_cdna!ENSMUST00000105283!!!!!",
         "ensembl_mus_prot!ENSMUSP00000100920!!!!!",
-        "refseq!XM_006513314!!!!!",
+        "refseq!NP_067486!!!!!",
         "genbank!AK134301!!!!!",
         "swissprot!P20826!!!!!",
         "trembl!A0A1W2P773!!!!!",
-        "straingene!MGP_LPJ_G0017604!!!!!",
-        "straingene!MGP_C3HHeJ_G0017455!!!!!",
     ]
     print("===============Automated Tests==============")
     for arg in testcases:
@@ -253,7 +255,7 @@ def _test_ () :
 if __name__ == "__main__":
      if len(sys.argv) > 1:
          for arg in sys.argv[1:]:
-             print(fetch(arg))
+             print(fetch(arg.replace("|","!")))
      else:
          _test_()
 
