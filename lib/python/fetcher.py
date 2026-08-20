@@ -135,7 +135,7 @@ class EnsemblCdnaFetcher (SequenceFetcher) :
     BASEURL = "http://rest.ensembl.org/sequence/id/%s?type=cdna&content-type=text/x-fasta"
 
 class MGVFetcher (SequenceFetcher) :
-    BASEURL =  "https://www.informatics.jax.org/mgv/mgv_web_data/fetch.cgi"
+    BASEURL =  config.get('MGV_URL') + "/mgv_web_data/fetch.cgi"
 
     def fetchByCoordinates (self, id, chrom, start, end, strand, flank = 0) :
         idParts = id.split(":")
@@ -202,6 +202,7 @@ strainNameToPath = {
     "CBA/J" : "mus_musculus_cbaj",
     "DBA/2J" : "mus_musculus_dba2j",
     "FVB/NJ" : "mus_musculus_fvbnj",
+    "JF1/MsJ" : "mus_musculus_molossinusjf1msj",
     "LP/J" : "mus_musculus_lpj",
     "NOD/ShiLtJ" : "mus_musculus_nodshiltj",
     "NZO/HlLtJ" : "mus_musculus_nzohlltj",
